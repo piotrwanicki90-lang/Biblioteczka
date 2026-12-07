@@ -110,12 +110,14 @@ textarea{min-height:92px;resize:vertical}
 /* aparat */
 .cam{position:fixed;inset:0;z-index:40;background:#000}
 .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.cam .frame{position:absolute;left:9%;right:9%;top:36%;height:22%;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.5)}
+.cam .frame{position:absolute;left:5%;right:5%;top:36%;height:22%;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.5)}
 .cam .frame::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:var(--red2);animation:sc 1.6s ease-in-out infinite alternate}
 @keyframes sc{from{transform:translateY(-28px)}to{transform:translateY(28px)}}
 .cam .tip{position:absolute;top:calc(24px + env(safe-area-inset-top));left:16px;right:16px;color:#fff;text-align:center;font-weight:600;font-size:17px}
 .cam .bot{position:absolute;left:16px;right:16px;bottom:calc(24px + env(safe-area-inset-bottom));display:grid;gap:10px;color:#fff;text-align:center}
-.cam .bot button{background:rgba(255,255,255,.9);color:#1d1d1f;font-weight:600;min-height:48px;border-radius:24px}
+.cam .bot button{background:rgba(255,255,255,.9);color:#1d1d1f;font-weight:600;min-height:46px;border-radius:23px;flex:1 1 0}
+.cam .bot button[aria-pressed=true]{background:#ffd60a}
+.cam #camSt{font-size:14px;text-shadow:0 1px 3px #000;min-height:2.6em}
 
 /* karta książki */
 .sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35);display:flex;align-items:flex-end;justify-content:center}
@@ -197,7 +199,7 @@ details[open] summary::after{transform:rotate(90deg)}
   </div>
   <div class="card" style="margin-top:12px">
     <div class="row" style="gap:8px"><span class="dot" style="background:var(--red)"></span><h3>Wpisz ISBN</h3></div>
-    <div class="row" style="margin-top:10px"><input id="isbnIn" inputmode="numeric" placeholder="np. 9788308049288"><button class="pri" id="isbnGo">Szukaj</button></div>
+    <div class="row" style="margin-top:10px"><input id="isbnIn" inputmode="numeric" placeholder="13 cyfr spod kodu kreskowego"><button class="pri" id="isbnGo">Szukaj</button></div>
     <div class="row" style="gap:8px;margin-top:18px"><span class="dot" style="background:#3d6fb6"></span><h3>Szukaj po tytule lub autorze</h3></div>
     <div class="row" style="margin-top:10px"><input id="tIn" placeholder="np. Tokarczuk Bieguni" enterkeyhint="search"><button class="pri" id="tGo">Szukaj</button></div>
     <div class="status" id="lookSt"></div>
@@ -224,7 +226,10 @@ details[open] summary::after{transform:rotate(90deg)}
 </main>
 
 <div class="sheet hide" id="sheet"><div id="sheetIn" role="dialog" aria-modal="true" aria-label="Książka"></div></div>
-<div class="cam hide" id="cam"><video id="vid" playsinline muted autoplay></video><div class="frame"></div><div class="tip">Ustaw kod kreskowy w ramce</div><div class="bot"><span id="camSt"></span><button id="camX">Anuluj</button></div></div>
+<div class="cam hide" id="cam"><video id="vid" playsinline muted autoplay></video><div class="frame"></div><div class="tip">Ustaw kod kreskowy poziomo w ramce — może wystawać poza nią</div>
+<div class="bot"><span id="camSt" aria-live="polite"></span>
+<label id="zoomW" class="hide" style="display:flex;align-items:center;gap:10px;font-size:13px">Przybliż<input id="zoom" type="range" style="flex:1;min-height:30px;background:none;padding:0"></label>
+<div class="row" style="justify-content:center"><button id="torch" class="hide" aria-pressed="false">Latarka</button><button id="camMan">Wpisz ISBN</button><button id="camX">Anuluj</button></div></div></div>
 
 <nav class="nav"><div>
   <button data-v="home" aria-current="true"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M5 20V6h3v14M10 20V4h3v16M15.2 7.6l2.9-.7 3 12.4-2.9.7z"/></svg></span>Półki</button>
@@ -237,7 +242,7 @@ details[open] summary::after{transform:rotate(90deg)}
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js" defer></script>
 <script>
 {
-const VERSION='1.1.1';
+const VERSION='1.2.0';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ds=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -467,38 +472,93 @@ $('#tIn').onkeydown=e=>{if(e.key==='Enter')$('#tGo').click()};
 $('#blank').onclick=()=>{const b=newBook({});go('home');openSheet(b.id)};
 
 /* ---------- skaner ---------- */
-let reader=null;
-function hints(){const h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);return h}
-function gotCode(code){
-  if(!/^97[89]\d{10}$/.test(code))return false;
+let scan=null;
+const eanOk=c=>{if(!/^\d{13}$/.test(c))return false;let s=0;for(let i=0;i<12;i++)s+=+c[i]*(i%2?3:1);return(10-s%10)%10===+c[12]};
+const isIsbn=c=>/^97[89]/.test(c)&&eanOk(c);
+let zx=null;
+function zxReader(){if(zx)return zx;const h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);zx=new ZXing.MultiFormatReader();zx.setHints(h);return zx}
+function zxDecode(canvas,mode){
+  if(!window.ZXing)return null;
+  try{const src=new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+    const bin=mode%2?new ZXing.GlobalHistogramBinarizer(src):new ZXing.HybridBinarizer(src);
+    return zxReader().decodeWithState(new ZXing.BinaryBitmap(bin)).getText()}catch(e){return null}
+  finally{try{zx&&zx.reset()}catch(e){}}
+}
+/* wycina z klatki fragment (x,y,w,h w pikselach źródła), skaluje do szerokości W, opcjonalnie obraca o 90° */
+function crop(src,x,y,w,h,W,rot){
+  const c=document.createElement('canvas');const s=W/w;
+  if(rot){c.width=Math.round(h*s);c.height=W}else{c.width=W;c.height=Math.round(h*s)}
+  const g=c.getContext('2d',{willReadFrequently:true});
+  if(rot){g.translate(c.width,0);g.rotate(Math.PI/2)}
+  g.drawImage(src,x,y,w,h,0,0,W,Math.round(h*s));return c;
+}
+async function nativeDetect(src){
+  if(!('BarcodeDetector' in window))return null;
+  try{nativeDetect.d=nativeDetect.d||new BarcodeDetector({formats:['ean_13']});const r=await nativeDetect.d.detect(src);
+    for(const x of r)if(isIsbn(x.rawValue))return x.rawValue}catch(e){}
+  return null;
+}
+/* obszar ramki na ekranie przeliczony na piksele obrazu z kamery (wideo jest w trybie cover) */
+function frameRect(v){
+  const vw=v.videoWidth,vh=v.videoHeight,r=v.getBoundingClientRect(),f=$('#cam .frame').getBoundingClientRect();
+  const s=Math.max(r.width/vw,r.height/vh),ox=(r.width-vw*s)/2,oy=(r.height-vh*s)/2;
+  let x=(f.left-r.left-ox)/s,y=(f.top-r.top-oy)/s,w=f.width/s,h=f.height/s;
+  const my=h*.35;y-=my;h+=2*my;
+  /* poziomo bierzemy całą szerokość obrazu — kod może wystawać poza ramkę */
+  x=0;w=vw;y=Math.max(0,y);h=Math.min(vh-y,h);return{x,y,w,h};
+}
+async function tick(){
+  if(!scan)return;const v=$('#vid');
+  if(v.readyState>=2&&v.videoWidth){
+    scan.n++;let code=await nativeDetect(v);
+    if(!code&&window.ZXing){
+      const R=frameRect(v),m=scan.n%4;
+      const W=m<2?1100:1500;
+      code=zxDecode(crop(v,R.x,R.y,R.w,R.h,Math.min(W,Math.max(800,R.w*1.4)),false),m);
+      if(!code&&scan.n%5===0)code=zxDecode(crop(v,0,v.videoHeight*.2,v.videoWidth,v.videoHeight*.6,1200,false),0);
+      if(!code&&scan.n%7===0)code=zxDecode(crop(v,v.videoWidth*.25,0,v.videoWidth*.5,v.videoHeight,1000,true),0);
+    }
+    if(code&&isIsbn(code))return found(code);
+    const t=(Date.now()-scan.t0)/1000;
+    $('#camSt').textContent=t>14?'Nadal nie widzę kodu. Spróbuj z latarką, oddal telefon na ok. 20 cm albo wpisz ISBN ręcznie.':t>6?'Trzymaj nieruchomo, kod poziomo w ramce. Jeśli obraz jest nieostry — odsuń telefon.':'Szukam kodu…';
+  }
+  scan.timer=setTimeout(tick,90);
+}
+function found(code){
   stopCam();if(navigator.vibrate)navigator.vibrate(60);
   $('#scanSt').textContent='Odczytano ISBN: '+code;$('#isbnIn').value=code;
-  const dup=books.find(b=>b.isbn===code);if(dup){toast('Ta książka już jest w biblioteczce');openSheet(dup.id);return true}
-  lookupIsbn(code);return true;
+  const dup=books.find(b=>b.isbn===code);if(dup){toast('Ta książka już jest w biblioteczce');openSheet(dup.id);return}
+  lookupIsbn(code);
 }
 async function startCam(){
-  if(!window.ZXing){toast('Skaner się jeszcze ładuje — spróbuj za chwilę.');return}
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#scanSt').textContent='Ta przeglądarka nie daje dostępu do aparatu. Użyj „Odczytaj ze zdjęcia”.';return}
-  $('#cam').classList.remove('hide');$('#camSt').textContent='Uruchamiam aparat…';
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('#scanSt').textContent='Ta przeglądarka nie daje dostępu do aparatu. Użyj „Odczytaj ze zdjęcia” albo wpisz ISBN.';return}
+  if(!window.ZXing&&!('BarcodeDetector' in window)){toast('Skaner jeszcze się ładuje — sprawdź internet i spróbuj za chwilę.');return}
+  $('#cam').classList.remove('hide');$('#camSt').textContent='Uruchamiam aparat…';$('#torch').classList.add('hide');$('#zoomW').classList.add('hide');
   try{
-    reader=new ZXing.BrowserMultiFormatReader(hints(),300);
-    await reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},$('#vid'),(res)=>{if(res&&reader)gotCode(res.getText())});
-    $('#camSt').textContent='';
-  }catch(e){stopCam();$('#scanSt').textContent=e&&e.name==='NotAllowedError'?'Brak zgody na aparat. Włącz ją w Ustawieniach telefonu (Safari → Aparat) albo użyj „Odczytaj ze zdjęcia”.':'Nie udało się uruchomić aparatu. Użyj „Odczytaj ze zdjęcia”.'}
+    const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    const v=$('#vid');v.srcObject=st;v.setAttribute('playsinline','');await v.play().catch(()=>{});
+    scan={st,n:0,t0:Date.now(),timer:0,torch:false};
+    const tr=st.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};
+    try{if(cap.focusMode&&cap.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+    if(cap.torch)$('#torch').classList.remove('hide');
+    if(cap.zoom&&cap.zoom.max>cap.zoom.min){const z=$('#zoom');z.min=cap.zoom.min;z.max=Math.min(cap.zoom.max,cap.zoom.min*4);z.step=cap.zoom.step||.1;z.value=cap.zoom.min;$('#zoomW').classList.remove('hide')}
+    tick();
+  }catch(e){stopCam();$('#scanSt').textContent=e&&e.name==='NotAllowedError'?'Brak zgody na aparat. Włącz ją: Ustawienia → Safari → Aparat → Pozwalaj (albo zapytaj), potem spróbuj ponownie.':'Nie udało się uruchomić aparatu. Użyj „Odczytaj ze zdjęcia” albo wpisz ISBN.'}
 }
-function stopCam(){try{reader&&reader.reset()}catch(e){}reader=null;$('#cam').classList.add('hide')}
+function stopCam(){if(scan){clearTimeout(scan.timer);scan.st.getTracks().forEach(t=>t.stop())}scan=null;$('#vid').srcObject=null;$('#cam').classList.add('hide')}
 $('#scanBtn').onclick=startCam;
 $('#camX').onclick=stopCam;
+$('#camMan').onclick=()=>{stopCam();$('#isbnIn').focus()};
+$('#torch').onclick=async()=>{if(!scan)return;scan.torch=!scan.torch;try{await scan.st.getVideoTracks()[0].applyConstraints({advanced:[{torch:scan.torch}]})}catch(e){}$('#torch').setAttribute('aria-pressed',scan.torch)};
+$('#zoom').oninput=e=>{if(scan)scan.st.getVideoTracks()[0].applyConstraints({advanced:[{zoom:+e.target.value}]}).catch(()=>{})};
 $('#shot').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;const st=$('#scanSt');st.textContent='Odczytuję kod ze zdjęcia…';
-  if(!window.ZXing){st.textContent='Skaner się jeszcze ładuje — spróbuj za chwilę.';return}
   try{
-    const bmp=await createImageBitmap(f);let code=null;
-    for(const max of[1600,1000,2400]){
-      const s=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-      try{const r=await new ZXing.BrowserMultiFormatReader(hints()).decodeFromImageUrl(c.toDataURL('image/jpeg',.92));code=r.getText();break}catch(err){}
-    }
-    if(!code||!gotCode(code))st.textContent='Nie udało się odczytać kodu. Zrób ostrzejsze zdjęcie z bliska albo wpisz ISBN poniżej.';
+    const bmp=await createImageBitmap(f);let code=await nativeDetect(bmp);
+    const W=bmp.width,H=bmp.height;
+    const tries=[[0,0,W,H,1600,0],[0,0,W,H,1600,1],[0,0,W,H,1000,0],[0,0,W,H,2400,1],[0,H*.25,W,H*.5,1600,0],[0,0,W,H,1600,true],[W*.25,0,W*.5,H,1600,true]];
+    for(const [x,y,w,h,s,r] of tries){if(code)break;await new Promise(z=>setTimeout(z,0));const m=r===true?0:r;code=zxDecode(crop(bmp,x,y,w,h,Math.min(s,Math.max(w,h)*1.5),r===true),m)}
+    if(code&&isIsbn(code))found(code);else st.textContent='Nie udało się odczytać kodu. Zrób zdjęcie z bliska, ostre i bez odblasków — albo wpisz ISBN poniżej.';
   }catch(err){st.textContent='Nie udało się wczytać zdjęcia.'}
 };
 
