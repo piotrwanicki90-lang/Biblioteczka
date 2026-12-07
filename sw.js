@@ -1,5 +1,5 @@
 // Service worker: aplikacja działa bez internetu, a nowa wersja pobiera się przy następnym otwarciu.
-const CACHE = 'biblioteczka-v1.1.0';
+const CACHE = 'biblioteczka-v1.1.1';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const EXTRA = ['https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'];
 
